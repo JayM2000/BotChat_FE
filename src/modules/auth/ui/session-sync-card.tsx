@@ -2,9 +2,8 @@
 
 import { UserButton, useAuth, useUser } from "@clerk/nextjs";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Laptop, LogIn, RefreshCw, ShieldAlert, UserPlus } from "lucide-react";
+import { Laptop, LogIn, ShieldAlert, UserPlus } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -15,23 +14,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { useAutoAuthSync } from "@/hooks/use-auto-auth-sync";
 import { apiFetch } from "@/lib/api";
-
-interface SyncedUserResponse {
-  user: {
-    id: string;
-    clerkUserId: string;
-    email: string | null;
-    displayName: string | null;
-    hasVaultPassphrase: boolean;
-  };
-  session: {
-    id: string;
-    clerkSessionId: string;
-    deviceName: string;
-    lastSeenAt: string;
-  } | null;
-}
 
 interface DeviceSessionRow {
   id: string;
@@ -46,25 +30,8 @@ function SessionSyncCardInner() {
   const { isLoaded, isSignedIn, userId, sessionId, getToken } = useAuth();
   const { user } = useUser();
   const queryClient = useQueryClient();
-  const lastSyncedSessionRef = useRef<string | null>(null);
 
-  const syncMutation = useMutation({
-    mutationFn: async () => {
-      const token = await getToken();
-      if (!token) throw new Error("Missing Clerk session token.");
-      return apiFetch<SyncedUserResponse>("/api/auth/sync", {
-        method: "POST",
-        token,
-        body: { deviceName: navigator.platform || "Web Browser" },
-      });
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["auth-sessions"] });
-    },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : "Failed to sync session.");
-    },
-  });
+  const syncQuery = useAutoAuthSync();
 
   const sessionsQuery = useQuery({
     queryKey: ["auth-sessions", sessionId],
@@ -94,24 +61,12 @@ function SessionSyncCardInner() {
     },
   });
 
-  useEffect(() => {
-    if (
-      isLoaded &&
-      isSignedIn &&
-      sessionId &&
-      lastSyncedSessionRef.current !== sessionId
-    ) {
-      lastSyncedSessionRef.current = sessionId;
-      syncMutation.mutate();
-    }
-  }, [isLoaded, isSignedIn, sessionId, syncMutation]);
-
   if (!isLoaded) {
     return (
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Authentication &amp; Sessions</CardTitle>
-          <CardDescription>Loading Clerk auth state...</CardDescription>
+          <CardTitle className="text-base">Account &amp; Linked Devices</CardTitle>
+          <CardDescription>Checking session...</CardDescription>
         </CardHeader>
       </Card>
     );
@@ -124,11 +79,11 @@ function SessionSyncCardInner() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <CardTitle className="text-base">
-                Account Sign In &amp; Registration (Clerk)
+                Account Sign In &amp; Registration
               </CardTitle>
               <CardDescription>
-                Sign in or create an account to sync your Clerk User ID &amp;
-                Session ID with Neon PostgreSQL.
+                Sign in or create an account to access your encrypted cloud
+                vaults and linked devices.
               </CardDescription>
             </div>
             <div className="flex items-center gap-2">
@@ -157,55 +112,52 @@ function SessionSyncCardInner() {
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <CardTitle className="text-base">
-                Signed In: {user?.primaryEmailAddress?.emailAddress ?? userId}
+                {user?.primaryEmailAddress?.emailAddress ?? userId}
               </CardTitle>
-              <Badge variant={syncMutation.isSuccess ? "default" : "secondary"}>
-                {syncMutation.isPending
-                  ? "Syncing to Neon..."
-                  : syncMutation.isSuccess
-                    ? "Synced to Neon"
-                    : syncMutation.isError
-                      ? "Sync Pending"
-                      : "Authenticated"}
+              <Badge variant={syncQuery.isSuccess ? "default" : "secondary"}>
+                {syncQuery.isFetching
+                  ? "Connecting..."
+                  : syncQuery.isSuccess
+                    ? "Active"
+                    : syncQuery.isError
+                      ? "Offline"
+                      : "Signed In"}
               </Badge>
             </div>
-            <CardDescription className="font-mono text-xs">
-              Clerk User: {userId} · Session: {sessionId}
+            <CardDescription className="text-xs">
+              Your account and active browser sessions are synced automatically.
             </CardDescription>
           </div>
-          <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => syncMutation.mutate()}
-              disabled={syncMutation.isPending}
-              className="gap-1.5"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Re-sync
-            </Button>
-            <UserButton />
-          </div>
+          <UserButton />
         </div>
       </CardHeader>
 
       <CardContent className="space-y-3">
-        {syncMutation.isError && (
-          <div className="flex items-center gap-2 text-xs text-destructive">
-            <ShieldAlert className="h-4 w-4 shrink-0" />
-            <span>{syncMutation.error.message}</span>
+        {syncQuery.isError && (
+          <div className="flex items-center justify-between gap-2 text-xs text-destructive">
+            <span className="flex items-center gap-2">
+              <ShieldAlert className="h-4 w-4 shrink-0" />
+              {syncQuery.error.message}
+            </span>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void syncQuery.refetch()}
+            >
+              Retry
+            </Button>
           </div>
         )}
 
         <div className="text-xs font-medium text-muted-foreground">
-          Active &amp; Recent Device Sessions (Neon PostgreSQL)
+          Linked Devices &amp; Active Sessions
         </div>
 
         {sessionsQuery.isLoading ? (
-          <div className="text-xs text-muted-foreground">Loading sessions...</div>
+          <div className="text-xs text-muted-foreground">Loading devices...</div>
         ) : sessionsQuery.isError ? (
           <div className="text-xs text-muted-foreground">
-            Connect Express + Neon PostgreSQL to view stored device sessions.
+            Unable to reach server to list linked devices.
           </div>
         ) : (
           <div className="space-y-2">
@@ -222,8 +174,8 @@ function SessionSyncCardInner() {
                       {sess.isCurrent && <Badge variant="secondary">Current</Badge>}
                       {sess.revokedAt && <Badge variant="outline">Revoked</Badge>}
                     </div>
-                    <div className="font-mono text-muted-foreground truncate">
-                      {sess.clerkSessionId}
+                    <div className="text-muted-foreground">
+                      Last active: {new Date(sess.lastSeenAt).toLocaleString()}
                     </div>
                   </div>
                 </div>
@@ -246,7 +198,7 @@ function SessionSyncCardInner() {
   );
 }
 
-/** Displays Clerk auth controls and Neon session sync status safely. */
+/** Displays Clerk auth controls and automatic linked-device management. */
 export function SessionSyncCard() {
   const clerkConfigured = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
 
@@ -262,7 +214,7 @@ export function SessionSyncCard() {
               <CardDescription>
                 Add your Clerk Publishable &amp; Secret keys to{" "}
                 <code>frontend/.env.local</code> and <code>backend/.env</code>{" "}
-                to enable Sign In, Sign Up, and Neon session sync.
+                to enable Sign In, Sign Up, and automatic session tracking.
               </CardDescription>
             </div>
             <div className="flex gap-2">
