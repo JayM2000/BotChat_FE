@@ -10,18 +10,23 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { makeStore, type AppStore } from "@/store";
 
 /**
- * Root client providers wiring Redux Toolkit, TanStack Query, next-themes,
- * TooltipProvider, Sonner Toaster, and Motion.dev.
+ * Root client provider tree that wraps the entire application with:
+ * - Redux Toolkit (ephemeral UI & vault lock state)
+ * - TanStack Query (Express API caching & mutations)
+ * - next-themes (Light / Dark / System theme)
+ * - shadcn TooltipProvider & Sonner toast notifications
+ * - Motion.dev reduced-motion accessibility settings
  */
 export function AppProviders({ children }: { children: ReactNode }) {
+  // Create one Redux store and one TanStack QueryClient per browser session.
   const [store] = useState<AppStore>(() => makeStore());
   const [queryClient] = useState(
     () =>
       new QueryClient({
         defaultOptions: {
           queries: {
-            staleTime: 30_000,
-            retry: 1,
+            staleTime: 30_000, // Cache API responses as fresh for 30 seconds.
+            retry: 1, // Retry failed network queries once by default.
           },
         },
       })

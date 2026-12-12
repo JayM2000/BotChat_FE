@@ -18,9 +18,11 @@ import { SessionSyncCard } from "@/modules/auth/ui/session-sync-card";
 import { useAppSelector } from "@/store";
 
 function WorkspaceStatusContent() {
+  // Read live vault lock & active sidebar tab state from Redux.
   const isUnlocked = useAppSelector((state) => state.vaultUi.isUnlocked);
   const activeSection = useAppSelector((state) => state.vaultUi.activeSection);
 
+  // Poll/check public backend health endpoint via TanStack Query.
   const apiHealthQuery = useQuery({
     queryKey: ["backend-api-health"],
     queryFn: async () => {
@@ -38,7 +40,9 @@ function WorkspaceStatusContent() {
   });
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6">
+    <div className="h-full overflow-y-auto p-4 md:p-6">
+      <div className="max-w-5xl mx-auto space-y-6">
+      {/* Top workspace summary card */}
       <Card>
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -60,10 +64,12 @@ function WorkspaceStatusContent() {
         </CardHeader>
       </Card>
 
+      {/* Account sign-in / linked devices & session revocation card */}
       <SessionSyncCard />
 
       <Separator />
 
+      {/* Bottom status cards: Client RAM E2EE status & Express + Neon status */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <Card>
           <CardHeader>
@@ -110,11 +116,14 @@ function WorkspaceStatusContent() {
           </CardContent>
         </Card>
       </div>
+      </div>
     </div>
   );
 }
 
-/** Section wrapper applying the Suspense + ErrorBoundary pattern. */
+/**
+ * Wraps the workspace status section in Suspense (loading skeleton) and ErrorBoundary.
+ */
 export function WorkspaceStatusSection() {
   return (
     <Suspense fallback={<Skeleton className="h-48 w-full rounded-xl" />}>

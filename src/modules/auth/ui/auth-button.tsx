@@ -1,33 +1,45 @@
 "use client";
 
 import { Show, SignInButton, UserButton } from "@clerk/nextjs";
-import { Link2, ShieldCheck } from "lucide-react";
+import { Link2, LogIn, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useAppDispatch } from "@/store";
-import { setActiveSection } from "@/store/vaultSlice";
+import { setActiveSection, setActiveThreadId } from "@/store/vaultSlice";
 
-function ClerkAuthButtonInner() {
+interface AuthButtonProps {
+  compact?: boolean;
+}
+
+function ClerkAuthButtonInner({ compact }: AuthButtonProps) {
   const dispatch = useAppDispatch();
 
   return (
     <>
       <Show when="signed-in">
-        <button
-          type="button"
-          onClick={() => dispatch(setActiveSection("links"))}
-          className={cn(buttonVariants({ variant: "secondary", size: "sm" }))}
-        >
-          <Link2 className="size-4" />
-          Shared Links
-        </button>
+        {!compact && (
+          <button
+            type="button"
+            onClick={() => {
+              dispatch(setActiveThreadId(null));
+              dispatch(setActiveSection("links"));
+            }}
+            className={cn(buttonVariants({ variant: "secondary", size: "sm" }))}
+          >
+            <Link2 className="size-4" />
+            Shared Links
+          </button>
+        )}
         <UserButton>
           <UserButton.MenuItems>
             <UserButton.Action
               label="Security & Keys"
               labelIcon={<ShieldCheck className="size-4" />}
-              onClick={() => dispatch(setActiveSection("settings"))}
+              onClick={() => {
+                dispatch(setActiveThreadId(null));
+                dispatch(setActiveSection("settings"));
+              }}
             />
           </UserButton.MenuItems>
         </UserButton>
@@ -37,9 +49,16 @@ function ClerkAuthButtonInner() {
         <SignInButton mode="modal">
           <button
             type="button"
-            className={cn(buttonVariants({ variant: "default", size: "sm" }), "rounded-full")}
+            aria-label="Sign in"
+            className={cn(
+              buttonVariants({
+                variant: compact ? "outline" : "default",
+                size: compact ? "icon" : "sm",
+              }),
+              compact ? "rounded-lg" : "rounded-full"
+            )}
           >
-            Sign in
+            {compact ? <LogIn className="size-4" /> : "Sign in"}
           </button>
         </SignInButton>
       </Show>
@@ -47,20 +66,29 @@ function ClerkAuthButtonInner() {
   );
 }
 
-/** Auth control bar mirroring the modular Clerk AuthButton pattern. */
-export function AuthButton() {
+/**
+ * Auth button supporting both full navbar mode and compact far-left rail mode.
+ */
+export function AuthButton({ compact = false }: AuthButtonProps) {
   const clerkEnabled = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
 
   if (!clerkEnabled) {
     return (
       <Link
         href="/sign-in"
-        className={cn(buttonVariants({ variant: "outline", size: "sm" }), "rounded-full")}
+        aria-label="Sign in"
+        className={cn(
+          buttonVariants({
+            variant: "outline",
+            size: compact ? "icon" : "sm",
+          }),
+          compact ? "rounded-lg" : "rounded-full"
+        )}
       >
-        Sign in
+        {compact ? <LogIn className="size-4" /> : "Sign in"}
       </Link>
     );
   }
 
-  return <ClerkAuthButtonInner />;
+  return <ClerkAuthButtonInner compact={compact} />;
 }

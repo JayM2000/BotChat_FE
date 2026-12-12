@@ -2,9 +2,13 @@
 
 import { io, type Socket } from "socket.io-client";
 
+// Keep one shared Socket.IO client instance across the browser app.
 let socket: Socket | null = null;
 
-/** Returns the singleton Socket.IO client for real-time Cloud Shift sync & chat. */
+/**
+ * Returns the singleton Socket.IO client (created lazily with autoConnect: false
+ * so we only connect after attaching the user's verified Clerk JWT).
+ */
 export function getSocketClient(): Socket {
   if (!socket) {
     const apiUrl =
