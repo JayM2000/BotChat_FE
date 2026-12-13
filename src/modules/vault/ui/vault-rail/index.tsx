@@ -16,6 +16,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { lockMasterKeyInMemory } from "@/lib/crypto";
 import { AuthButton } from "@/modules/auth/ui/auth-button";
 import { useAppDispatch, useAppSelector } from "@/store";
 import {
@@ -104,8 +105,13 @@ export function VaultRail() {
       <div className="flex flex-col items-center gap-2.5">
         <Tooltip>
           <TooltipTrigger
-            onClick={() => dispatch(setUnlocked(!isUnlocked))}
-            aria-label={isUnlocked ? "Lock Vault Keys" : "Unlock Vault Keys"}
+            onClick={() => {
+              if (isUnlocked) {
+                lockMasterKeyInMemory();
+                dispatch(setUnlocked(false));
+              }
+            }}
+            aria-label={isUnlocked ? "Lock Vault Keys" : "Vault Locked"}
             className={cn(
               "size-9 rounded-lg border flex items-center justify-center transition-colors",
               isUnlocked
@@ -120,7 +126,7 @@ export function VaultRail() {
             )}
           </TooltipTrigger>
           <TooltipContent side="right">
-            {isUnlocked ? "Vault Unlocked (Click to Lock)" : "Vault Locked"}
+            {isUnlocked ? "Lock Vault (Clears RAM Keys)" : "Vault Locked"}
           </TooltipContent>
         </Tooltip>
 

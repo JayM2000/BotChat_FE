@@ -1,12 +1,12 @@
 /**
- * Client-side encryption engine using the browser's built-in Web Crypto API.
- * Keys are kept ONLY in browser RAM while unlocked—never saved to localStorage or sent to the server.
+ * Client-side zero-knowledge encryption engine (Web Crypto API).
+ * - Your Master Passphrase derives a wrapping key locally via PBKDF2 (210,000 rounds).
+ * - That wrapping key unwraps your real 256-bit Master Vault Key into browser RAM only.
+ * - Plaintext passphrases and raw Master Keys never leave your browser.
  */
 
-// Holds the active AES-256-GCM master key in RAM while the vault is unlocked; null when locked.
 let unlockedMasterKey: CryptoKey | null = null;
 
-// Converts raw binary bytes into a Base64 text string so encrypted data can be stored in JSON/SQL.
 function toBase64(bytes: Uint8Array): string {
   let binary = "";
   for (let i = 0; i < bytes.length; i += 1) {
@@ -15,7 +15,6 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-// Converts a Base64 text string back into raw binary bytes for Web Crypto decryption.
 function fromBase64(encoded: string): Uint8Array<ArrayBuffer> {
   const binary = atob(encoded);
   const buffer = new ArrayBuffer(binary.length);
@@ -26,27 +25,20 @@ function fromBase64(encoded: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-/**
- * Turns the user's Master Passphrase + random salt into a strong 256-bit AES key
- * using PBKDF2 (210,000 rounds), then keeps that key in browser RAM only.
- */
-export async function unlockMasterKeyInMemory(
+// Derives a key-wrapping AES-256-GCM key from the user's passphrase + random salt.
+async function deriveWrappingKey(
   passphrase: string,
   saltBase64: string
 ): Promise<CryptoKey> {
-  const encoder = new TextEncoder();
-
-  // Import the passphrase as raw key material for PBKDF2 stretching.
   const baseKey = await crypto.subtle.importKey(
     "raw",
-    encoder.encode(passphrase),
+    new TextEncoder().encode(passphrase),
     "PBKDF2",
     false,
     ["deriveKey"]
   );
 
-  // Stretch the passphrase into a non-exportable AES-256-GCM encryption key.
-  const derived = await crypto.subtle.deriveKey(
+  return crypto.subtle.deriveKey(
     {
       name: "PBKDF2",
       salt: fromBase64(saltBase64),
@@ -56,32 +48,108 @@ export async function unlockMasterKeyInMemory(
     baseKey,
     { name: "AES-GCM", length: 256 },
     false,
-    ["encrypt", "decrypt", "wrapKey", "unwrapKey"]
+    ["wrapKey", "unwrapKey"]
   );
-
-  unlockedMasterKey = derived;
-  return derived;
 }
 
-/** Returns the unlocked key from RAM (or null if the vault is currently locked). */
+/**
+ * First-time Vault setup:
+ * Creates a random 256-bit Master Vault Key, wraps it with the user's passphrase,
+ * keeps the Master Key in RAM, and returns `{ authSalt, encryptedMasterKeyBlob }`
+ * for safe storage in Neon PostgreSQL.
+ */
+export async function createNewVaultKeySetup(passphrase: string): Promise<{
+  authSalt: string;
+  encryptedMasterKeyBlob: string;
+}> {
+  const saltBytes = crypto.getRandomValues(new Uint8Array(16));
+  const authSalt = toBase64(saltBytes);
+  const wrappingKey = await deriveWrappingKey(passphrase, authSalt);
+
+  // Generate the user's real Master Vault Key (extractable once so it can be wrapped).
+  const rawMasterKey = await crypto.subtle.generateKey(
+    { name: "AES-GCM", length: 256 },
+    true,
+    ["encrypt", "decrypt"]
+  );
+
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const wrapped = await crypto.subtle.wrapKey(
+    "raw",
+    rawMasterKey,
+    wrappingKey,
+    { name: "AES-GCM", iv }
+  );
+
+  // Store a non-extractable runtime copy in RAM for encrypting/decrypting vault data.
+  unlockedMasterKey = await crypto.subtle.unwrapKey(
+    "raw",
+    wrapped,
+    wrappingKey,
+    { name: "AES-GCM", iv },
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"]
+  );
+
+  return {
+    authSalt,
+    encryptedMasterKeyBlob: `${toBase64(iv)}.${toBase64(new Uint8Array(wrapped))}`,
+  };
+}
+
+/**
+ * Returning-user Vault unlock:
+ * Unwraps the stored encryptedMasterKeyBlob using the entered passphrase and stores
+ * the Master Vault Key in RAM. Throws an error if the passphrase is wrong.
+ */
+export async function unlockExistingVaultKey(
+  passphrase: string,
+  authSalt: string,
+  encryptedMasterKeyBlob: string
+): Promise<CryptoKey> {
+  const [ivB64, wrappedB64] = encryptedMasterKeyBlob.split(".");
+  if (!ivB64 || !wrappedB64) {
+    throw new Error("Corrupted vault key setup.");
+  }
+
+  const wrappingKey = await deriveWrappingKey(passphrase, authSalt);
+  try {
+    const masterKey = await crypto.subtle.unwrapKey(
+      "raw",
+      fromBase64(wrappedB64),
+      wrappingKey,
+      { name: "AES-GCM", iv: fromBase64(ivB64) },
+      { name: "AES-GCM", length: 256 },
+      false,
+      ["encrypt", "decrypt"]
+    );
+    unlockedMasterKey = masterKey;
+    return masterKey;
+  } catch {
+    throw new Error("Incorrect Vault Master Passphrase.");
+  }
+}
+
+/** Returns the unlocked Master Vault Key from RAM (or null if locked). */
 export function getUnlockedMasterKey(): CryptoKey | null {
   return unlockedMasterKey;
 }
 
-/** Clears the master key from RAM immediately when locking or signing out. */
+/** Clears the Master Vault Key from RAM immediately on lock or sign-out. */
 export function lockMasterKeyInMemory(): void {
   unlockedMasterKey = null;
 }
 
 /**
- * Encrypts plain text on the user's device using AES-256-GCM with a fresh random 12-byte IV.
+ * Encrypts UTF-8 plaintext on the user's device using AES-256-GCM.
  * Returns `"<iv>.<ciphertext>"` in Base64.
  */
 export async function encryptTextAesGcm(
   plaintext: string,
   key: CryptoKey
 ): Promise<string> {
-  const iv = crypto.getRandomValues(new Uint8Array(12)); // Unique random nonce per message.
+  const iv = crypto.getRandomValues(new Uint8Array(12));
   const encoded = new TextEncoder().encode(plaintext);
   const cipherBuffer = await crypto.subtle.encrypt(
     { name: "AES-GCM", iv },
@@ -92,7 +160,7 @@ export async function encryptTextAesGcm(
 }
 
 /**
- * Decrypts an `"<iv>.<ciphertext>"` string created by encryptTextAesGcm back into readable text.
+ * Decrypts `"<iv>.<ciphertext>"` back into readable UTF-8 text.
  */
 export async function decryptTextAesGcm(
   payload: string,

@@ -18,6 +18,8 @@ export interface SyncedUserResponse {
     email: string | null;
     displayName: string | null;
     hasVaultPassphrase: boolean;
+    authSalt: string | null;
+    encryptedMasterKeyBlob: string | null;
   };
   session: {
     id: string;

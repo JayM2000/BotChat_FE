@@ -8,24 +8,25 @@ import {
   Paperclip,
   Send,
   Shield,
+  Trash2,
 } from "lucide-react";
 import { UserAvatar } from "@/components/Customs/user-avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { useVaultSidebar } from "@/hooks/use-vault-sidebar";
 import { useAppDispatch, useAppSelector } from "@/store";
 import { setActiveThreadId } from "@/store/vaultSlice";
 
 /**
- * Full-bleed edge-to-edge right-hand pane (zero outer margins/padding, matching
- * WhatsApp Web, Telegram, and Microsoft Teams) for Vault and Chat threads.
+ * Full-bleed edge-to-edge right-hand pane displaying a real encrypted Vault
+ * or Chat thread loaded from Neon PostgreSQL.
  */
 export function ThreadDetailSection() {
   const dispatch = useAppDispatch();
-  const { activeThreadId, threads, groups, isUnlocked } = useAppSelector(
-    (state) => state.vaultUi
-  );
+  const activeThreadId = useAppSelector((state) => state.vaultUi.activeThreadId);
+  const { threads, groups, deleteThread } = useVaultSidebar();
 
   const thread = threads.find((t) => t.id === activeThreadId);
   if (!thread) return null;
@@ -83,30 +84,36 @@ export function ThreadDetailSection() {
               <Clock className="size-3" />
               Temp Public
             </Badge>
-          ) : thread.visibility ? (
+          ) : (
             <Badge variant="secondary">{thread.visibility}</Badge>
-          ) : null}
+          )}
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label="Delete thread"
+            disabled={deleteThread.isPending}
+            onClick={() => deleteThread.mutate(thread.id)}
+            className="text-muted-foreground hover:text-destructive"
+          >
+            <Trash2 className="size-4" />
+          </Button>
         </div>
       </header>
 
       {/* Flush Edge-to-Edge Scrollable Chat / Vault Stream */}
       <ScrollArea className="flex-1 min-h-0 bg-muted/15">
-        <div className="p-4 md:p-6 space-y-3">
+        <div className="p-4 md:p-6">
           <div className="max-w-md rounded-2xl rounded-tl-sm border bg-card px-4 py-3 text-xs space-y-1 shadow-xs">
             <div className="font-semibold">
               {thread.kind === "vault"
-                ? "Encrypted Vault Thread Ready (Phase 2)"
-                : "Encrypted Chat Thread Ready (Phase 4)"}
+                ? "Vault Thread Initialized & Encrypted"
+                : "Encrypted Chat Thread Ready"}
             </div>
             <p className="text-muted-foreground leading-relaxed">
-              {thread.subtitle}.{" "}
-              {isUnlocked
-                ? "Your Vault Master Key is active in browser RAM."
-                : "Unlock your Vault Master Key in Phase 2 to decrypt and store notes, secrets, images, videos, and files directly in Neon PostgreSQL."}
+              This thread is stored encrypted in Neon PostgreSQL and unlocked in
+              your browser RAM. Next step: store encrypted notes, secrets,
+              images, videos, and files directly here.
             </p>
-            <div className="text-[10px] text-muted-foreground text-right">
-              {thread.updatedAtLabel}
-            </div>
           </div>
         </div>
       </ScrollArea>
@@ -120,8 +127,8 @@ export function ThreadDetailSection() {
           disabled
           placeholder={
             thread.kind === "vault"
-              ? "Store encrypted note, secret, or media (Phase 2)..."
-              : "Send encrypted message (Phase 4)..."
+              ? "Encrypt & store note, secret, or media (next step)..."
+              : "Send encrypted message (next step)..."
           }
           className="flex-1"
         />
